@@ -702,19 +702,22 @@ $ <eq:rate>
 
 === 평균 변화율 $R^p_"avg" (t, b, f)$
 
-연도 $t$까지 준공된 코호트의 변화율을 신축 면적으로 가중평균하고, 성능 저하를 반영한다.
+먼저 준공연도 $t_c$ 코호트의 변화율을 등급 분포로 가중평균한다.
+
+$ macron(R)^p (t_c, b, f) = sum_g [r^p_"grade" (t_c, b, g) dot R_"grade" (b, g, f)] $ <eq:cohort-rate>
+
+다음으로 연도 $t$까지 준공된 코호트의 변화율을 신축 면적으로 가중평균하고, 성능 저하를 반영한다.
 
 $
-  R^p_"avg" (t, b, f) = sum_(t_c = 2025)^(t) r_"cohort" (t_c, t)
-  dot (1 + R_"deg")^(t - t_c)
-  dot sum_g r^p_"grade" (t_c, b, g)
-  dot R_"grade" (b, g, f) \
+  R^p_"avg" (t, b, f) = sum_(t_c = 2025)^(t) [r_"cohort" (t_c, t) dot (1 + R_"deg")^(t - t_c) dot macron(R)^p (t_c, b, f)], quad
   r_"cohort" (t_c, t) = (I_"stock" (t_c - 1, s)) / (n_"new" (t, s))
 $ <eq:avg-rate>
 
+- 등급에 대한 합($sum_g$)은 코호트마다 한 번 계산하는 값($macron(R)^p$)이고, 준공연도에 대한 합($sum_(t_c)$)이 그 바깥에서 코호트를 합산한다.
+  의무 등급 하나만 배정하면($r^p_"grade" = 1$) $macron(R)^p (t_c, b, f) = R_"grade" (b, g^*, f)$이다.
 - $r_"cohort" (t_c, t)$는 연도 $t$까지 누적된 신축 면적 중 $t_c$년 준공분의 비중이다.
 - $R_"deg"$는 연간 성능 저하율로, 효과가 줄어드는 것이므로 음수로 넣는다(작년 연구 $-0.05$).
-- 태양광의 $R^p_"PV,avg"$는 $R_"grade"$ 대신 $R_"PV"$를, $R_"deg"$ 대신 패널 열화율 $R_"deg,PV"$(연 $-0.005$ 내외)를 쓴다.
+- 태양광의 $R^p_"PV,avg"$는 @eq:cohort-rate 의 $R_"grade"$ 대신 $R_"PV"$를, $R_"deg"$ 대신 패널 열화율 $R_"deg,PV"$(연 $-0.005$ 내외)를 쓴다.
 
 == 기존 건물 전전화 전환 <section:elec>
 
