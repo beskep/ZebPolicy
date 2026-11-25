@@ -40,11 +40,11 @@ def main(paths: Paths):
     data.write_parquet(paths.quantity.data / '2025.parquet')
     (
         data
-        .filter(pl.col('variable') == '인증면적__m2')
+        .filter(pl.col('variable') == '신축면적__m2')
         .select(
             pl.concat_str('use', 'scale', 'owner', separator='-').alias('case'), 'value'
         )
-        .rename({'value': '인증면적__m2'})
+        .rename({'value': '신축면적__m2'})
         .write_csv(paths.quantity.data / '2025_case.csv', include_bom=True)
     )
 
