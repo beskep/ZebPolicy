@@ -12,7 +12,7 @@
 
   show title: set text(size: 1.6 * font-size)
 
-  set heading(numbering: "1.", supplement: sym.section)
+  set heading(numbering: "1.", supplement: [#sym.section#h(-0.35em)])
   show heading: set block(above: 1.2em, below: 0.8em)
   show heading: set text(size: font-size)
   show heading.where(level: 1): set text(size: 1.2 * font-size)
