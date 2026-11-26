@@ -4,7 +4,6 @@
   body,
   font: ("Source Han Sans KR", "Noto Sans KR"),
   font-size: 10pt,
-  pseudo_italic: false,
 ) = {
   set page(paper: "a4", margin: 2cm, numbering: "1/1")
   set par(justify: true)
