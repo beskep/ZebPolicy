@@ -1,8 +1,8 @@
 import functools
-from dataclasses import KW_ONLY, dataclass
+import itertools
+from dataclasses import KW_ONLY, dataclass, field
 from itertools import chain
 from typing import ClassVar
-lazy from collections.abc import Sequence
 lazy from pathlib import Path
 
 import eco2.report
@@ -299,6 +299,19 @@ class Emission(_Command):
         return data
 
 
+def _cases():
+    for purpose in comm.PURPOSE:
+        match purpose:
+            case '단독주택':
+                scales = ['C1']
+            case '공동주택':
+                scales = [f'C{x + 1}' for x in range(4)]
+            case _:
+                scales = [f'A{x + 1}' for x in range(5)]
+
+        yield from itertools.product([purpose], scales, ['공공', '민간'])
+
+
 @app.command
 @dataclass
 class ChangeRate(_Command):
@@ -309,17 +322,24 @@ class ChangeRate(_Command):
     reference: str = 'ECO2'
     owner: bool = True  # owner 구분 여부
 
+    replace: dict[str, str] = field(
+        default_factory=lambda: {
+            # 대체: 결측 쌍
+            '교육사회-A4-공공': '교육사회-A5-공공',
+            '교육사회-A2-민간': '교육사회-A1-민간',
+        }
+    )
+
     @property
     def output(self):
         return self.paths.eco2.root
 
     @functools.cached_property
+    def _case_vars(self):
+        return ('purpose', 'scale', 'owner') if self.owner else ('purpose', 'scale')
+
+    @functools.cached_property
     def emission(self):
-        c = (
-            pl.format('{}-{}-{}', 'purpose', 'scale', 'owner')
-            if self.owner
-            else pl.format('{}-{}', 'purpose', 'scale')
-        )
         gfa = pl.col('연면적')
         emission = pl.read_parquet(self.paths.eco2.root / '02.emission.parquet')
 
@@ -334,7 +354,7 @@ class ChangeRate(_Command):
             emission
             .filter(
                 pl.col('reference') == self.reference,
-                pl.col('grade').is_in([Grade.NOPV, Grade.EXST]).not_(),
+                pl.col('grade') != Grade.NOPV,
                 pl.col('scope') != 'generation.heat',
             )
             .with_columns(
@@ -351,63 +371,153 @@ class ChangeRate(_Command):
                 .otherwise(pl.col('scale.a'))
                 .alias('scale'),
             )
-            .with_columns(c.alias('case'))
+            .with_columns(pl.concat_str(self._case_vars, separator='-').alias('case'))
         )
-
-    @staticmethod
-    def _baseline(v: str, group: Sequence[str]):
-        return pl.col(v).filter(pl.col('grade') == Grade.BASE).sum().over(group)
 
     @functools.cached_property
     def rate(self):
-        variables = [
-            'delivered',
-            'emission',
-            'delivered.baseline',
-            'emission.baseline',
-            'emission.baseline_scope',
-        ]
+        gb = 'grade.baseline'
 
-        # NOTE: 전력 소요량과 PV 발전량 모두 합한 값을 분모로 둠
-        # 즉, baseline 계산 시 scope 부호(indirect, PV)를 구분하지 않음
-        group = [*INDEX.BUILDING, 'source']
+        # 건물 유형 구분 변수
+        index_type = ['electrification', 'bldg', 'purpose', 'scale', 'owner', 'case']
 
-        return (
-            self.emission
-            .with_columns(
-                # TODO: 전환 모델 비교 대상 변경
-                self._baseline('delivered', group).alias('delivered.baseline'),
-                self._baseline('emission', group).alias('emission.baseline'),
-                # 전력 소요, 발전량 구분
-                self._baseline('emission', [*group, 'scope']).alias(
-                    'emission.baseline_scope'
-                ),
-            )
-            .group_by('electrification', 'case', 'grade', 'source', 'scope')
-            .agg(pl.col(variables).mean(), pl.col(variables).std().name.suffix(':std'))
-            .with_columns(
-                (pl.col('emission') - pl.col('emission.baseline_scope'))
-                .truediv(pl.col('emission.baseline'))
-                .fill_nan(0)
-                .alias('emission_change_rate')
-            )
-            .sort(pl.all())
-        )
+        # 개별 ECO2 케이스 구분 변수
+        index_case = [*index_type, 'index', 'region']
 
-    def __call__(self):
-        cols = [
+        # 베이스라인 필터링 변수
+        index_base = [*index_case, 'variable', gb, 'source']
+
+        # 최종 index
+        index = [
             'electrification',
+            *self._case_vars,
             'case',
             'grade',
             'source',
             'scope',
-            pl.col('delivered.baseline').alias('delivered_baseline__kWh/m2'),
-            'emission_change_rate',
+            'variable',
+            gb,
         ]
-        self.rate.write_csv(self.output / '03.change-rate.csv', include_bom=True)
-        self.rate.select(cols).write_csv(
-            self.output / '03.change-rate_table.csv', include_bom=True
+
+        # 비교 대상
+        grades = pl.Series(
+            gb,
+            [Grade.EXST.value, Grade.BASE.value],
+            dtype=self.emission['grade'].dtype,
         )
+
+        return (
+            self.emission
+            .unpivot(
+                ['delivered', 'emission'],
+                index=[*index_case, 'grade', 'source', 'scope'],
+            )
+            .join(grades.to_frame(), how='cross')
+            .with_columns(
+                pl
+                .col('value')
+                .filter(pl.col('grade') == pl.col(gb))
+                .sum()
+                .over(index_base)  # 전력 소요, PV 발전량 미구분
+                .alias('value.baseline.source'),
+                pl
+                .col('value')
+                .filter(pl.col('grade') == pl.col(gb))
+                .sum()
+                .over([*index_base, 'scope'])  # 전력 소요, PV 발전량 구분
+                .alias('value.baseline.scope'),
+            )
+            .group_by(index)
+            .agg(pl.mean('value', 'value.baseline.source', 'value.baseline.scope'))
+            .with_columns(
+                (pl.col('value') - pl.col('value.baseline.scope'))
+                .truediv(pl.col('value.baseline.source'))
+                .fill_nan(None)
+                .alias('change_rate'),
+                pl.col('scope').replace({'direct': 'Direct', 'indirect': 'Indirect'}),
+            )
+            .sort(pl.all())
+        )
+
+    def table(self):
+        index_names = ['purpose', 'scale', 'owner']
+        index_exprs = [
+            pl.col('electrification').cast(pl.Enum(comm.ELECTRIFICATION)),
+            pl.col('purpose').cast(pl.Enum(comm.PURPOSE)),
+            pl.col('owner').cast(pl.Enum(comm.OWNER)),
+        ]
+
+        rate = self.rate.filter(
+            pl.col('electrification') == '기존',
+            pl.col('value.baseline.scope') != 0,
+        )
+
+        # NOTE: 교육사회-A5-공공, 교육사회-A1-민간 자료 없음 -> 유사 케이스로 대신
+        if (
+            df := rate.filter(pl.col('case').is_in(list(self.replace.values())))
+        ).height:
+            raise ValueError(df)
+
+        replaced = (
+            rate
+            .with_columns(pl.col('case').replace_strict(self.replace, default=None))
+            .drop_nulls('case')
+            .drop('purpose', 'scale', 'owner')
+            .with_columns(
+                pl
+                .col('case')
+                .str.extract_groups(
+                    r'^(?P<purpose>\w+)-(?P<scale>[AC]\d+)-(?P<owner>공공|민간)$'
+                )
+                .alias('_group')
+            )
+            .unnest('_group')
+            .with_columns(index_exprs)
+        )
+        rate = pl.concat([rate, replaced], how='diagonal')
+
+        cases = (
+            pl
+            .DataFrame(list(_cases()), schema=index_names, orient='row')
+            .select(pl.lit('기존').alias('electrification'), pl.all())
+            .with_columns(index_exprs)
+        )
+
+        return (
+            (cases)
+            .join(
+                rate,
+                on=['electrification', *index_names],
+                how='full',
+                validate='1:m',
+                coalesce=True,
+            )
+            .sort('grade', pl.all(), nulls_last=False)
+        )
+
+    def __call__(self):
+        self.rate.write_csv(self.output / '03.change-rate.csv', include_bom=True)
+
+        # 계산 시트용 table
+        self.table().write_csv(
+            self.output / '03.change-rate.table.csv', include_bom=True
+        )
+
+        # 데이터가 없는 scope 체크
+        zero = (
+            self.rate
+            .filter(
+                pl.col('electrification') == '기존',
+                pl.col('grade').is_in(['Sub5', 'ZEB5']),
+                pl.col('variable') == 'delivered',
+            )
+            .group_by('electrification', *self._case_vars, 'case', 'grade', 'scope')
+            .agg(pl.sum('value', 'value.baseline.source', 'value.baseline.scope'))
+            .filter(pl.col('value.baseline.source').eq(0))
+            .sort(pl.all())
+        )
+        if zero.height:
+            zero.write_csv(self.output / '03.zero-case.csv', include_bom=True)
 
 
 if __name__ == '__main__':
