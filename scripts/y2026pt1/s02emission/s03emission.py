@@ -2,6 +2,7 @@ import functools
 import itertools
 from dataclasses import KW_ONLY, dataclass, field
 from itertools import chain
+from math import inf
 from typing import ClassVar
 lazy from pathlib import Path
 
@@ -432,6 +433,7 @@ class ChangeRate(_Command):
             .with_columns(
                 (pl.col('value') - pl.col('value.baseline.scope'))
                 .truediv(pl.col('value.baseline.source'))
+                .replace({inf: None, -inf: None})
                 .fill_nan(None)
                 .alias('change_rate'),
                 pl.col('scope').replace({'direct': 'Direct', 'indirect': 'Indirect'}),
@@ -449,7 +451,7 @@ class ChangeRate(_Command):
 
         rate = self.rate.filter(
             pl.col('electrification') == '기존',
-            pl.col('value.baseline.scope') != 0,
+            pl.all_horizontal(pl.col('value', 'value.baseline.source') == 0).not_(),
         )
 
         # NOTE: 교육사회-A5-공공, 교육사회-A1-민간 자료 없음 -> 유사 케이스로 대신
