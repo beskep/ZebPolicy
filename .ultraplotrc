@@ -1,4 +1,4 @@
-# ultraplot settings
+# Ultraplot settings
 cycle:                tol:bright_alt
 meta.color:           0.1
 subplots.refwidth:    8cm
@@ -17,3 +17,4 @@ ytick.color:          0.2
 legend.borderaxespad: 1
 legend.edgecolor:     0.75
 legend.fontsize:      small
+savefig.dpi:          400
