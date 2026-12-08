@@ -3,7 +3,7 @@
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, edge, node
 
 #set page(width: 27cm, height: 8cm, margin: 2mm)
-#set text(font: ("Source Han Sans KR", "Noto Sans KR"), size: 9.5pt)
+#set text(font: ("Source Han Sans KR", "Noto Sans KR"), size: 10pt)
 #set par(justify: false)
 #set align(center + horizon)
 
@@ -12,9 +12,9 @@
 #let step(title, body, src: none, width: w - 8pt) = block(
   width: width,
   {
-    strong(title)
+    strong(title, delta: 200)
     linebreak()
-    body
+    text(body, fill: luma(10%))
     if src != none {
       linebreak()
       text(size: 6.5pt, fill: luma(90))[자료: #src]
@@ -29,18 +29,18 @@
 
 #diagram(
   spacing: (8mm, 6mm),
-  node-corner-radius: 3pt,
-  node-inset: 6pt,
+  node-corner-radius: 2pt,
+  node-inset: 6.5pt,
   edge-stroke: 0.6pt + luma(70),
 
   // 줄 이름
-  node((-1, 0), lane([개보수], rgb("#8a5418")), stroke: none),
+  node((-1, 2), lane([개보수], rgb("#8a5418")), stroke: none),
   node((-1, 1), lane([공통], luma(40)), stroke: none),
-  node((-1, 2), lane([신축], rgb("#2d6a3e")), stroke: none),
+  node((-1, 0), lane([신축], rgb("#2d6a3e")), stroke: none),
 
-  // 개보수 (위)
+  // 개보수 (아래)
   node(
-    (0, 0),
+    (0, 2),
     step(
       [누적 개보수 비중],
       [$r_"retrofit,cum"$: 노후 비중\ × 연간 개보수율, 멸실],
@@ -51,14 +51,14 @@
     ..c-retrofit,
   ),
   node(
-    (1, 0),
-    step([개보수 평균 변화율], [$R_"retrofit,avg"$: 기존 → ZEB5,\ 성능 저하], src: [ECO2]),
+    (1, 2),
+    step([개보수 평균 변화율], [$R_"retrofit,avg"$:\ 기존 → ZEB5, 성능 저하], src: [ECO2]),
     name: <x2>,
     width: w,
     ..c-retrofit,
   ),
   node(
-    (2, 0),
+    (2, 2),
     step(
       [개보수 효과],
       [$Delta C_"retrofit" = C_"REF" r_"retrofit,cum"$ \ $times k_"aged" r_"regulated" R_"retrofit,avg"$],
@@ -87,23 +87,23 @@
     stroke: none,
   ),
 
-  // 신축 (아래)
+  // 신축 (위)
   node(
-    (0, 2),
+    (0, 0),
     step([신축 물량 · 수요 비중], [$q_"new" = A_"new" e_"base" \/ Q$], src: [건축 통계 10개년 평균,\ ECO2 기준건물]),
     name: <n1>,
     width: w,
     ..c-new,
   ),
   node(
-    (1, 2),
-    step([등급별 평균 변화율], [$R_"avg"$: 허가연도별 등급 분포, 성능 저하], src: [ECO2, 신축 시나리오]),
+    (1, 0),
+    step([등급별 평균 변화율], [$R_"avg"$: 연도별 등급 분포,\ 성능 저하], src: [ECO2, 신축 시나리오]),
     name: <n2>,
     width: w,
     ..c-new,
   ),
   node(
-    (2, 2),
+    (2, 0),
     step([신축 효과], [$Delta C_"new" = C_"REF" n_"new" q_"new" R_"avg"$]),
     name: <n3>,
     width: w,
@@ -134,13 +134,13 @@
   edge(<n2>, <n3>, "-|>"),
 
   // 공통 → 각 줄 (공통 상자의 해당 열 위치에서 수직으로)
-  edge((0, 1), <x1>, "--|>", snap-to: (<c>, auto), label: $I_"stock"$, label-side: left),
-  edge((2, 1), <x3>, "-|>", snap-to: (<c>, auto), label: $C_"REF"$, label-side: left),
-  edge((0, 1), <n1>, "--|>", snap-to: (<c>, auto), label: $Q$, label-side: right),
-  edge((2, 1), <n3>, "-|>", snap-to: (<c>, auto), label: $C_"REF", n_"new"$, label-side: right),
+  edge((0, 1), <n1>, "--|>", snap-to: (<c>, auto), label: $Q$, label-side: left),
+  edge((2, 1), <n3>, "-|>", snap-to: (<c>, auto), label: $C_"REF", n_"new"$, label-side: left),
+  edge((0, 1), <x1>, "--|>", snap-to: (<c>, auto), label: $I_"stock"$, label-side: right),
+  edge((2, 1), <x3>, "-|>", snap-to: (<c>, auto), label: $C_"REF"$, label-side: right),
 
   // 결합
-  edge(<x3>, (3, 0), <r1>, "-|>"),
-  edge(<n3>, (3, 2), <r1>, "-|>"),
+  edge(<n3>, (3, 0), <r1>, "-|>"),
+  edge(<x3>, (3, 2), <r1>, "-|>"),
   edge(<r1>, <r2>, "-|>"),
 )
