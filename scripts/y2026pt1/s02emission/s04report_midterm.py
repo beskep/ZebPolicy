@@ -1,22 +1,22 @@
 """2026-10-12 중간보고용 분석."""
 
 import functools
-import itertools
-import shutil
 from dataclasses import KW_ONLY, dataclass
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import ClassVar, Literal
+lazy import itertools
+lazy import shutil
 
 import matplotlib.pyplot as plt
-import numpy as np
 import polars as pl
 import seaborn as sns
 import structlog
-from cmap import Colormap
 from cyclopts.config import Toml
-from matplotlib import patheffects
 from matplotlib.figure import Figure
+lazy import numpy as np
+lazy from cmap import Colormap
+lazy from matplotlib import patheffects
+lazy from matplotlib.axes import Axes
 
-from zeb import utils
 from zeb.cli import App
 from zeb.y2026.common import (
     INDEX,
@@ -27,11 +27,8 @@ from zeb.y2026.common import (
     Purpose,
     Region,
 )
-from zeb.y2026.config import Paths  # ruff:ignore[typing-only-first-party-import]
-
-if TYPE_CHECKING:
-    from matplotlib.axes import Axes
-
+lazy from zeb import utils
+lazy from zeb.y2026.config import Paths
 
 SCOPE = Literal['직접', '간접', '직간접']
 
