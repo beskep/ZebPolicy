@@ -3,6 +3,7 @@ cycle:                tol:bright_alt
 meta.color:           0.1
 subplots.refwidth:    8cm
 tick.dir:             in
+title.loc:            left
 
 # Matplotlib settings
 font.family:          sans-serif

@@ -80,6 +80,7 @@ class Paths:
     existing: _Existing = field(default_factory=_Existing)
     eco2: _Eco2 = field(default_factory=_Eco2)
     quantity: _Quantity = field(default_factory=_Quantity)
+    scenario: Path = Path('03.scenario')
 
     datacenter: _DataCenter = field(default_factory=_DataCenter)
 
