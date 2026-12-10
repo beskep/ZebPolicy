@@ -45,6 +45,8 @@ class KeeiEmission(_Command):
         data = pl.read_parquet(self.paths.quantity.outlook / '02.emission.parquet')
         sectors = ('비주거', '주거')
 
+        uplt.rc['font.smallsize'] = 'med-large'
+        uplt.rc['font.largesize'] = 'large'
         uplt.rc['mathtext.fontset'] = 'custom'
         fig, axes = uplt.subplots(nrows=1, ncols=2, sharey='limits')
 
@@ -52,7 +54,9 @@ class KeeiEmission(_Command):
             'sector', 'source', maintain_order=True
         ):
             ax = axes[sectors.index(sector)]
-            ax.plot(sub['year'], sub['emission__MtCO2'], label=source, lw=2, alpha=0.8)
+            ax.plot(
+                sub['year'], sub['emission__MtCO2'], label=source, lw=2.5, alpha=0.8
+            )
 
         for sector, ax in zip(sectors, axes, strict=True):
             ax.format(
@@ -60,7 +64,7 @@ class KeeiEmission(_Command):
                 xlabel='',
                 ylabel=r'배출량 [$\mathrm{MtCO_2}$]',
             )
-            ax.legend()
+            ax.legend(ncols=2)
             ax.set_ylim(0)
 
         fig.set_size_inches(self.figsize[0] / 2.54, self.figsize[1] / 2.54)
@@ -108,9 +112,9 @@ class Scenario(_Command):
             so
             .Plot(data.to_pandas(), x='year', y=value, color='scenario')
             .facet(row='scope')
-            .add(so.Line(alpha=0.8, linewidth=2.5))
+            .add(so.Line(alpha=0.75, linewidth=3.2))
             .scale(x=so.Continuous().label(like='.0f'))
-            .label(x='', y='추가 감축량 [$MtCO_2$]', color='시나리오')
+            .label(x='', y='추가 감축량 [$MtCO_2$]', color='')
             .layout(size=tuple(np.array(self.figsize) / 2.54))
             .on(fig)
             .plot()
