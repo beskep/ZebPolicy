@@ -14,7 +14,7 @@ run = [
   "uvx ruff format",
   "tombi format",
   "oxfmt",
-  "typstyle --inplace --line-width 120 --wrap-text=sentence .",
+  "typstyle --inplace --line-width 120 .",
 ]
 
 [tasks.lint]
