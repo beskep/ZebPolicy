@@ -13,6 +13,9 @@ wheels/
 bin/
 .vscode/
 docs/assets/
+docs/refs/
+docs/report/**
+!docs/report/*.typ
 work
 
 env.toml
