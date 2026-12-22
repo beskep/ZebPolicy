@@ -223,6 +223,35 @@
     .flatten(),
 )
 
+// ── 산정 방법의 계산 예시 ─────────────────────────────────────────────────────
+// output_new.csv, output_retrofit.csv에서 한 유형(상업 A4 민간)의 2050년 행을 골라 계산 과정을 보인다.
+#let new-all = read-csv("data/output_new.csv")
+#let ex-type = (use: "상업", scale: "A4", owner: "민간")
+#let ex-year = 2050
+#let ex-pick(rows) = rows.filter(r => (
+  r.use == ex-type.use and r.scale == ex-type.scale and r.owner == ex-type.owner and r.year == str(ex-year)
+))
+#let ex-new-rows = ex-pick(new-all)
+#let ex-ret-rows = ex-pick(read-csv("data/output_retrofit.csv"))
+// 시나리오 s, 에너지원 f, 배출 범위 sc 행의 열 값(C_REF는 MtCO2, ΔC는 ktCO2)
+#let ex-val(rows, s, f, sc, key) = float(rows.find(r => r.scenario == s and r.source == f and r.scope == sc).at(key))
+#let ex-new(s, f, sc, key) = ex-val(ex-new-rows, s, f, sc, key)
+#let ex-ret(s, f, sc, key) = ex-val(ex-ret-rows, s, f, sc, key)
+// 배출계수(kgCO2/kWh) = C_REF / Q
+#let ef(f) = {
+  let r = ex-new-rows.find(r => r.source == f and r.scope != "PV")
+  1e9 * float(r.C_REF) / float(r.Q)
+}
+// 부문별 재고 지수와 누적 신축 연수
+// 예시 유형의 신축4 의무 등급(허가연도)
+#let ex-grade(y) = {
+  let g = grade-of("신축4", ex-type.use, ex-type.scale, ex-type.owner, str(y))
+  if g == "Sub5" { "준ZEB5" } else { g }
+}
+#let stock-at(sector, year, key) = float(
+  new-all.find(r => r.scenario == "현행" and r.sector == sector and r.source == "LNG" and r.year == str(year)).at(key),
+)
+
 // NOTE: Level 1 heading 고정
 = ZEB 정책에 따른 국가 온실가스 감축 성과 분석 고도화
 
@@ -492,50 +521,142 @@
 
 ==== 산정 절차
 
-- KEEI 장기 에너지 전망(REF)의 기준 배출량에 신축·노후 건축물 물량과 ECO2 등급별 배출 변화율을 결합하여 2050년까지 연도별 배출량을 산정한다(@fig:flow).
-- 기본 시나리오(REF, 현행 로드맵) 대비 신축·기축 시나리오별 추가 감축량을 배출 종류(직접, 간접, PV 발전 상쇄)별로 산정한다.
-- 산정은 세 단계로 이루어진다(@fig:flow).
-  - 공통: KEEI 수요를 연도별로 보간하고 배출계수를 곱해 기준 배출량을 구하며, 신축 물량을 조정할 재고 지수를 계산한다.
-  - 신축: 유형별 신축 물량과 기준건물 원단위로 신축 건물이 기준 수요에서 차지하는 비중을 구하고, 시나리오별 의무 등급에 따른 변화율을 곱한다.
-  - 기축: 노후 건축물 비중과 연간 전환율로 누적 전환 비중을 구하고, 기존건축물 모델 대비 ZEB 5등급의 변화율을 곱한다.
-- 계산은 에너지원 단위로 수행하고, 결과를 배출 종류로 합산한다.
-  신축 효과와 기축 전환 효과는 서로 다른 건물군(2025년 이후 준공, 준공 후 15년 이상 기존 건물)에 적용되므로 따로 계산해 더한다.
+- 산정의 결과는 정책 시나리오별·연도별(2025--2050) 건물부문 배출량과, 비교 기준 시나리오 대비 배출 변화량이다.
+  변화량은 부문(비주거·주거), 에너지원, 배출 범위(직접·간접·PV 상쇄)별로 나누어 산정한다.
+- 산정은 공통, 신축, 기축의 세 갈래로 이루어지며(@fig:flow), 단계별 내용과 입력 자료는 @table:calc-steps 와 같다.
+  1--3단계는 모든 시나리오에 공통이고, 4--6단계는 신축 시나리오별로, 7--8단계는 기축 시나리오별로 수행한다.
+  9단계에서 두 효과를 합치고 비교 기준 시나리오와의 차이를 구한다.
+- 계산은 "시나리오 × 건물 유형 × 에너지원 × 연도"를 한 행으로 하여 수행하고, 결과를 배출 범위·부문·연도별로 합산한다.
+  건물 유형은 신축·기축 모두 용도(교육사회·상업·기타·공동주택), 규모 구간, 건축주체(공공·민간)의 조합이다.
+- 신축 효과와 기축 전환 효과는 서로 다른 건물군에 적용되므로 따로 계산해 더한다.
+  기축 전환 대상은 2026년 9월 기준 준공 후 15년 이상인 건물이므로, 2025년 이후 준공되는 신축 건물과 겹치지 않는다.
 
 #figure(
   caption: [시나리오별 신축·기축 온실가스 배출량 평가 과정],
   image("assets/research_flow.svg", width: 100%),
 ) <fig:flow>
 
-==== 산정식
+#figure(
+  caption: [시나리오별 배출량 산정 단계],
+  table(
+    columns: (auto, auto, 1fr),
+    align: (center, center, left),
+    table.header([구분], [단계], [내용]),
+    table.cell(rowspan: 3, align: horizon)[공통],
+    [1], [KEEI 수요의 연도 보간(PCHIP), 에너지원 대응, 단위 환산(Mtoe → kWh)],
+    [2], [기준 배출량 $C_"REF" = Q "EF"$ 산정(ECO2 배출계수)],
+    [3], [재고 지수 $I_"stock"$와 누적 신축 연수 $n_"new"$ 산정],
+    table.cell(rowspan: 3, align: horizon)[신축],
+    [4], [10개년 평균 신축 연면적과 기준건물 원단위로 수요 비중 $q_"new"$ 산정],
+    [5], [허가연도 의무 등급 → 준공 코호트별 변화율 → 평균 변화율 $R^p_"avg"$],
+    [6], [에너지원별·PV 배출 변화량 $Delta C^p_"new"$ 산정],
+    table.cell(rowspan: 2, align: horizon)[기축],
+    [7], [노후 비중·연간 전환율·멸실률로 누적 전환 비중 $r^p_"retrofit,cum"$ 산정],
+    [8], [평균 변화율 $R^p_"retrofit,avg"$와 배출 변화량 $Delta C^p_"retrofit"$ 산정],
+    [결합], [9], [배출 범위별 합산, 비교 기준 시나리오와의 차이와 감축률 산정],
+  ),
+) <table:calc-steps>
+
+==== 기준 배출량과 시나리오 배출량
 
 - 식의 기호에서 괄호 안은 연도($t$), 부문($s$), 건물 유형($b$), 에너지원($f$)을, 위첨자 $p$는 정책 시나리오를 나타낸다.
-  변화량 $Delta C$는 감소를 음수로 나타낸다.
-- 시나리오 $p$, 부문 $s$, 에너지원 $f$의 연도 $t$ 배출량은 기준 배출량에 기본 시나리오 대비 변화량을 더한 값이다.
+  변화량 $Delta C$와 변화율 $R$은 감소를 음수로 나타내며, 본문과 표에서는 감축량을 양수로 바꾸어 표기한다.
+- 기준 배출량은 KEEI 부문·에너지원별 수요 $Q$에 에너지원별 배출계수 $"EF"$를 곱한 값이다.
   $
-    C^p (t, s, f) = C_"REF" (t, s, f) + [Delta C^p (t, s, f) - Delta C^"기본" (t, s, f)], quad
     C_"REF" (t, s, f) = Q(t, s, f) "EF" (f)
   $
-  $Q$는 KEEI 에너지 수요, $"EF"$는 ECO2 배출계수이다.
-- 배출 변화량은 신축 ZEB 의무화 효과와 기존 건축물 ZEB 전환 효과의 합이다.
+  - 배출계수는 ECO2 값을 연도와 관계없이 고정해 쓴다(kgCO#sub[2]/kWh): LNG #fixed(ef("LNG"), 3), LPG #fixed(ef("LPG"), 3), 전력 #fixed(ef("전력"), 4), 지역난방 #fixed(ef("지역난방"), 3).
+  - 직접 배출원은 LNG와 LPG, 간접 배출원은 전력과 지역난방이며, 신재생·기타는 배출이 없는 것으로 본다.
+- 시나리오 $p$의 배출량은 기준 배출량에 비교 기준 시나리오 대비 변화량을 더한 값이다.
   $
-    Delta C^p_"new" (t, s, f) & = C_"REF" (t, s, f) sum_b [n_"new" (t, s) q_"new" (t, b, f) R^p_"avg" (t, b, f)] \
-    Delta C^p_"retrofit" (t, s, f) & = C_"REF" (t, s, f) sum_b [r^p_"retrofit,cum" (t, b) k_"aged" (b) r_"regulated" (s) R^p_"retrofit,avg" (t, b, f)]
+    C^p (t, s, f) = C_"REF" (t, s, f) + [Delta C^p (t, s, f) - Delta C^"기본" (t, s, f)]
   $
-- 신축 항의 기호는 다음과 같다.
-  - $n_"new"$: KEEI 재고 지수 $I_"stock"$으로 가중한 누적 신축 연수, $n_"new" (t, s) = sum_(t_c = 2025)^t I_"stock" (t_c - 1, s)$
-  - $q_"new" = A_"new" (b) e_"base" (b, f) \/ Q(t, s, f)$: 신축 기준건물 1년분 수요가 KEEI 수요에서 차지하는 비중.
-    $A_"new"$은 유형별 10개년 평균 신축 연면적, $e_"base"$는 ECO2 기준건물 원단위이다.
-  - $R^p_"avg"$: 준공 코호트의 등급 분포로 가중한 등급별 변화율에 연간 성능 저하를 반영한 평균 변화율
+  $Delta C^"기본"$은 KEEI 기준선에 이미 들어 있는 현행 로드맵의 변화량이며, 기축은 전환 의무화가 없는 경우가 기준이므로 0이다.
+- 배출 변화량은 신축 ZEB 의무화 효과와 기존 건축물 ZEB 전환 효과의 합이며, 배출 범위별 변화량은 에너지원별 변화량을 더해 구한다.
+  $
+    Delta C^p = Delta C^p_"new" + Delta C^p_"retrofit", quad
+    Delta C^p_"직접" = sum_(f in {"LNG", "LPG"}) Delta C^p (t, s, f), quad
+    Delta C^p_"간접" = sum_(f in {"전력", "지역난방"}) Delta C^p (t, s, f)
+  $
+  태양광 발전에 따른 전력 배출 감소($Delta C^p_"PV"$)는 간접 배출과 따로 계산하여 "PV 상쇄"로 제시한다.
+
+==== 신축 ZEB 의무화 효과
+
+- 신축 효과는 기준 배출량에 "신축 건물이 기준 수요에서 차지하는 비중"과 "평균 변화율"을 곱해 구한다.
+  $
+    Delta C^p_"new" (t, s, f) = C_"REF" (t, s, f) sum_b [n_"new" (t, s) q_"new" (t, b, f) R^p_"avg" (t, b, f)]
+  $
+  $n_"new" q_"new"$는 2025년 이후 준공된 신축 건물이 기준건물 성능이라고 할 때 그 수요가 KEEI 부문 수요에서 차지하는 비율이다.
+- 신축 연면적은 직전 연도 재고에 비례한다고 보고, 2024년 대비 재고 지수 $I_"stock"$(주거: 주택 수 × 평균 주거면적, 비주거: 서비스부문 에너지 수요)로 조정한다.
+  따라서 연도 $t$까지의 누적 신축 연면적은 10개년 평균 신축 연면적 $A_"new" (b)$에 누적 신축 연수 $n_"new"$를 곱한 값이 된다.
+  $
+    n_"new" (t, s) = sum_(t_c = 2025)^t I_"stock" (t_c - 1, s)
+  $
+  재고가 늘면 해마다 신축 물량도 늘어나므로, 2050년 누적 신축 연수는 비주거 #fixed(stock-at("비주거", 2050, "n_new(t)"), 1)년, 주거 #fixed(stock-at("주거", 2050, "n_new(t)"), 1)년으로 경과 연수(26년)보다 크다.
+- 수요 비중 $q_"new"$는 신축 기준건물 1년분의 에너지 사용량을 KEEI 수요로 나눈 값이다.
+  $
+    q_"new" (t, b, f) = (A_"new" (b) e_"base" (b, f)) / (Q(t, s, f))
+  $
+  $e_"base"$는 ECO2 기준건물(Base)의 원단위이며, 전력은 KEEI 구매 전력과 맞추기 위해 소요량에 태양광 발전량(음수)을 더한 순 전력을 쓴다.
+- 등급별 변화율 $R_"grade" (b, g, f)$는 등급 $g$ 건물과 기준건물의 원단위 차이를 기준건물 원단위로 나눈 값이다.
+- 준공연도 $t_c$ 코호트의 등급은 허가연도 $t_c - 2$의 시나리오 의무 등급을 따른다.
+  의무 대상이 아니면 기준건물(변화율 0)로 보고, 준ZEB5는 에너지 소요량 변화 없이 PV 상쇄만 있는 것으로 본다.
+- 평균 변화율 $R^p_"avg"$는 연도 $t$까지 준공된 코호트의 변화율을 신축 면적으로 가중평균하고 성능 저하를 반영한 값이다.
+  $
+    R^p_"avg" (t, b, f) = sum_(t_c = 2025)^t [(I_"stock" (t_c - 1, s)) / (n_"new" (t, s)) (1 + R_"deg")^(t - t_c) R_"grade" (b, g^p (t_c - 2, b), f)]
+  $
+  - $I_"stock" (t_c - 1, s) \/ n_"new" (t, s)$는 누적 신축 면적 중 $t_c$년 준공분의 비중이고, $R_"deg"$는 연간 성능 저하율(음수)이다.
+  - 의무 등급이 높아지기 전에 준공된 코호트도 평균에 들어가므로, 평균 변화율은 최근 의무 등급의 변화율보다 작다.
+- PV 상쇄는 같은 식에 $f = "전력"$을 넣고, 태양광 변화율 $R_"PV"$와 태양광 열화율 $R_"deg,PV"$를 써서 구한다.
 - $C_"REF" = Q "EF"$이므로 신축 항에서는 KEEI 수요 $Q$가 약분된다.
-  신축 효과는 신축 물량·원단위·변화율로 상향식 산정한 값과 같고, KEEI 전망은 재고 지수를 통해 신축 물량의 연도별 증감에만 영향을 준다.
-- 기축 항의 기호는 다음과 같다.
-  - $r^p_"retrofit,cum"$: 재고 중 누적 개보수 비중.
-    노후 건축물 비중, 연간 전환율, 멸실률, 재고 지수로 계산한다.
-  - $k_"aged"$: 대상 건물 원단위 ÷ 재고 평균 원단위(1로 가정)
-  - $r_"regulated"$: 전체 에너지 중 5대 용도(난방·냉방·급탕·조명·환기) 비중(비주거 0.7, 주거 0.8)
-  - $R^p_"retrofit,avg"$: 기존건축물 모델 대비 ZEB 5등급의 변화율에 성능 저하를 반영한 평균 변화율
-- 기축 항은 재고 대비 비중을 쓰므로 KEEI 수요가 약분되지 않고, 기축 효과는 KEEI 기준 배출량에 비례한다.
+  - 신축 효과는 신축 물량·원단위·변화율로 상향식 산정한 값과 같고, KEEI 전망은 재고 지수를 통해 신축 물량의 연도별 증감에만 영향을 준다.
+  - ECO2는 5대 용도만 평가하고 KEEI 수요는 모든 용도를 포함하지만, 같은 이유로 5대 용도 비중도 약분되어 따로 곱하지 않는다.
+
+==== 기존 건축물 ZEB 전환 효과
+
+- 기축 효과는 기준 배출량에 누적 전환 비중, 원단위 보정계수, 5대 용도 비중, 평균 변화율을 곱해 구한다.
+  $
+    Delta C^p_"retrofit" (t, s, f) = C_"REF" (t, s, f) sum_b [r^p_"retrofit,cum" (t, b) k_"aged" (b) r_"regulated" (s) R^p_"retrofit,avg" (t, b, f)]
+  $
+- 누적 전환 비중 $r^p_"retrofit,cum"$는 해마다 전환된 노후 건축물 면적을 멸실을 빼고 누적한 값이다.
+  // TODO(확인): 산정 방법 문서(2026-11-26)의 정의는 재고 대비 비중이므로 아래 합을 I_stock(t, s)로 나누어야 한다.
+  //   output_retrofit.csv의 r_retrofit,cum은 I_stock(t)로 나누지 않은 값이며, 아래 식은 현재 계산(엑셀)에 맞춘 것이다.
+  $
+    r^p_"retrofit,cum" (t, b) = sum_(t_x = 2025)^t [r^p_"retrofit/yr" (t_x - 2, b) r_"aged" (b) I_"stock" (t_x - 1, s) (1 - r_"demo")^(t - t_x)]
+  $
+  - $t_x$는 전환 효과가 나타나는 연도(정책 연도 + 2년)이고, $r^p_"retrofit/yr"$는 정책 연도의 연간 전환율(대상 유형은 시작 연도부터 3%)이다.
+  - $r_"aged" (b)$는 부문 재고 연면적 중 유형 $b$의 노후 건축물(준공 후 15년 이상)이 차지하는 비중이다.
+    용도별 노후 비중에 용도 비중을 곱하고, 신축 물량 비율로 건축주체·규모 유형에 나누어 구한다(기축 기준 물량 참조).
+  - $(1 - r_"demo")^(t - t_x)$는 전환한 건물이 이후 연 $r_"demo"$씩 멸실되는 효과이다.
+- 평균 변화율 $R^p_"retrofit,avg"$는 전환 코호트의 변화율을 전환 면적으로 가중평균하고 성능 저하를 반영한 값이다.
+  $
+    R^p_"retrofit,avg" (t, b, f) = sum_(t_x = 2025)^t [w(t_x, t, b) (1 + R_"deg")^(t - t_x) R_"retrofit" (b, f)]
+  $
+  - $w(t_x, t, b)$는 남아 있는 누적 전환 면적 중 $t_x$년 전환분의 비중이고, $R_"retrofit" (b, f)$는 기존건축물 모델 대비 ZEB 5등급의 변화율이다.
+- $k_"aged"$는 대상 건물 원단위 ÷ 재고 평균 원단위(자료가 없어 1로 가정), $r_"regulated"$는 전체 에너지 중 5대 용도의 비중(비주거 0.7, 주거 0.8)이다.
+  ECO2 변화율은 5대 용도만 다루는데, 기축 항은 재고 대비 비중을 쓰므로 신축 항과 달리 이 비중이 약분되지 않아 따로 곱한다.
+- 같은 이유로 기축 항에서는 KEEI 수요가 약분되지 않고, 기축 효과는 KEEI 기준 배출량에 비례한다.
   예를 들어 KEEI 전망 배출량이 10% 커지면 기축 감축량도 10% 커진다.
+
+==== 계산 예시
+
+- 산정 과정을 구체적으로 보이기 위해, 대규모 민간 상업용 건축물(#ex-type.use #ex-type.scale #ex-type.owner) 유형의 #ex-year;년 LNG 배출 변화량을 계산 결과에서 그대로 옮겨 보인다.
+- 신축4 시나리오에서 이 유형의 의무 등급은 허가연도 2035년 #ex-grade(2035), 2040년 #ex-grade(2040), 2045년 #ex-grade(2045)이며, 그 이전에는 #ex-grade(2030)이다.
+  - 기준 배출량 $C_"REF"$(비주거 LNG)는 #fixed(ex-new("신축4", "LNG", "Direct", "C_REF"), 2) MtCO#sub[2], 누적 신축 연수 $n_"new"$는 #fixed(ex-new("신축4", "LNG", "Direct", "n_new(t)"), 2)년이다.
+    수요 비중 $q_"new"$는 연평균 신축 연면적 #fixed(ex-new("신축4", "LNG", "Direct", "A_new") / 1e6, 2)백만 m#super[2]와 기준건물 LNG 원단위 #fixed(ex-new("신축4", "LNG", "Direct", "e_base"), 1) kWh/m#super[2]로 구한다.
+  - ZEB 3등급의 LNG 변화율은 #fixed(ex-new("신축4", "LNG", "Direct", "R_grade"), 3)이지만, 평균 변화율은 #fixed(ex-new("신축4", "LNG", "Direct", "R_avg"), 3)이다.
+    2025--2036년 준공분(허가 2023--2034년)은 기준건물 또는 준ZEB5여서 LNG 변화율이 0이고, 이후 코호트도 성능 저하로 효과가 줄기 때문이다.
+  $
+    Delta C^"신축4"_"new" = #fixed(ex-new("신축4", "LNG", "Direct", "C_REF") * 1000, 0) "kt" times #fixed(ex-new("신축4", "LNG", "Direct", "n_new(t)"), 2) times (#fixed(ex-new("신축4", "LNG", "Direct", "q_new") * 1e4, 2) times 10^(-4)) times (#fixed(ex-new("신축4", "LNG", "Direct", "R_avg"), 4)) = #fixed(ex-new("신축4", "LNG", "Direct", "ΔC"), 2) "ktCO"_2
+  $
+- 기존4 시나리오에서 이 유형은 #retrofit-start("기존4", ex-type.use, ex-type.scale, ex-type.owner)년부터 연 3%씩 ZEB 5등급으로 전환된다.
+  - 노후 비중 $r_"aged"$는 #fixed(ex-ret("기존4", "LNG", "Direct", "r_aged"), 4), #ex-year;년 누적 전환 비중 $r_"retrofit,cum"$는 #fixed(ex-ret("기존4", "LNG", "Direct", "r_retrofit,cum"), 5)이다.
+  - 기존건축물 모델 대비 ZEB 5등급의 LNG 변화율은 #fixed(ex-ret("기존4", "LNG", "Direct", "R_grade"), 3)이고, 성능 저하를 반영한 평균 변화율은 #fixed(ex-ret("기존4", "LNG", "Direct", "R_retrofit,avg"), 3)이다.
+  $
+    Delta C^"기존4"_"retrofit" = #fixed(ex-ret("기존4", "LNG", "Direct", "C_REF") * 1000, 0) "kt" times #fixed(ex-ret("기존4", "LNG", "Direct", "r_retrofit,cum"), 5) times 1 times #fixed(ex-ret("기존4", "LNG", "Direct", "r_regulated"), 1) times (#fixed(ex-ret("기존4", "LNG", "Direct", "R_retrofit,avg"), 4)) = #fixed(ex-ret("기존4", "LNG", "Direct", "ΔC"), 2) "ktCO"_2
+  $
+  - 같은 유형에서 기축 전환의 LNG 감축량은 신축4의 약 #fixed(ex-ret("기존4", "LNG", "Direct", "ΔC") / ex-new("신축4", "LNG", "Direct", "ΔC"), 0)배이다.
+    전환율은 연 3%에 그치지만, 대상인 노후 건축물이 누적 신축 물량보다 훨씬 많고 기존건축물 모델 대비 변화율도 크기 때문이다.
 
 ==== 주요 가정
 
@@ -545,6 +666,8 @@
 - 건물 성능은 연 3%, 태양광은 연 0.5%씩 저하된다.
   준공·전환 직후의 감축 효과가 시간이 지나며 조금씩 줄어드는 것을 반영한 것이다.
 - 민간 "ZEB 5등급 수준 설계기준"은 성능상 ZEB 5등급 수준(준ZEB5)으로 취급했다.
+- 노후 건축물 비중은 2026년 9월 통계로 고정했다.
+  분석 기간 중 새로 15년을 넘는 건물의 유입과, 이미 전환한 건물이 대상에서 빠지는 효과는 반영하지 않았다.
 
 === 기준 물량 설정
 
