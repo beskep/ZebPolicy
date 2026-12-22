@@ -1,0 +1,6 @@
+r_deg_bldg     = -0.03
+r_deg_pv       = -0.005
+n_lag          = 2
+year_ref       = 2024
+n_aged         = 15
+grade_retrofit = "ZEB5"

@@ -1,0 +1,6 @@
+r_deg_bldg     = -0.03   # 건물 성능 저하율 -3%
+r_deg_pv       = -0.005  # PV 성능 저하율 -0.5%
+n_lag          = 2       # 허가-준공 시차 2년
+year_ref       = 2024    # KEEI 보고서 기준 연도
+n_aged         = 15      # 개수 기준 연수
+grade_retrofit = "ZEB5"

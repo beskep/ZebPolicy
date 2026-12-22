@@ -84,7 +84,7 @@ ultraplot = "uplt"
 exclude = ["src/zeb/utils/**"]
 
 [[tool.tombi.overrides]]
-files.include = ["*.toml"]
+files.include = ["*.toml", "src/scenario/**/*.toml"]
 
 [tool.tombi.overrides.format.rules]
 key-value-equals-sign-alignment = true

@@ -1,0 +1,4 @@
+[format]
+[format.rules]
+key-value-equals-sign-alignment = true
+trailing-comment-alignment      = true

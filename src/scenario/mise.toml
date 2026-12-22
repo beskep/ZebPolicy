@@ -1,0 +1,33 @@
+# tombi: format.rules.table-keys-order = "ascending"
+[env]
+TY_UV      = 1
+UV_PROJECT = "python"
+
+[tools]
+tombi = "latest"
+typos = "latest"
+
+[tasks]
+format = [
+  "uvx ruff format",
+  "tombi format",
+]
+
+[tasks.lint]
+run = [
+  "uvx ruff check --fix --exit-zero",
+  "uvx ty check --fix --exit-zero",
+  "typos",
+]
+
+[tasks.check]
+run = [
+  { task = "format" },
+  { task = "lint" },
+]
+
+[tasks.test]
+run = [
+  { task = "check" },
+  "uv run pytest python/tests",
+]
